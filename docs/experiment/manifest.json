@@ -1,0 +1,25 @@
+{
+  "input_sha256": "067afe22700e5951e6744c3813a879f7fa33d4ed9de7a239481c7fdeccd46826",
+  "delist_events_sha256": "cc2227d71ff883f6fff12c86e410ddb75110d36f4e51dbb6544e8a5bef1a1d2e",
+  "revision_daily_sha256": null,
+  "test_start": "2024-01-01",
+  "prediction_weeks": 139,
+  "scored_rows": 38711,
+  "labeled_rows": 38706,
+  "valuation_start": "2024-01-08",
+  "valuation_end": "2026-09-21",
+  "horizons": [
+    5,
+    10,
+    20
+  ],
+  "neighbors": [
+    3,
+    5,
+    10
+  ],
+  "cost_bps": 10,
+  "sell_extra_bps": 5,
+  "numpy": "2.3.5",
+  "pandas": "3.0.1"
+}

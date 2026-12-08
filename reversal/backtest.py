@@ -17,8 +17,7 @@ def target_weights(cohort, sectors, scores=None, tilt=0.50):
     return benchmark * (1 + tilt * (rank - sector_average))
 
 
-def simulate(panel, signals, cost_bps=10, sell_extra_bps=5, max_turnover=0.30,
-             delist_events=None):
+def prepare_market(panel, delist_events=None):
     opening = wide(panel, "open")
     can_buy = wide(panel, "can_buy").eq(1)
     can_sell = wide(panel, "can_sell").eq(1)
@@ -27,7 +26,14 @@ def simulate(panel, signals, cost_bps=10, sell_extra_bps=5, max_turnover=0.30,
     terminal_dates = pd.Series(pd.NaT, index=opening.columns, dtype="datetime64[ns]")
     if delist_events is not None:
         terminal_dates = delist_events.set_index("ticker")["date"].reindex(opening.columns)
-    mark_expiry = terminal_dates.to_numpy(dtype="datetime64[ns]")
+    return opening, can_buy, can_sell, eligible, sectors, terminal_dates.to_numpy(dtype="datetime64[ns]")
+
+
+def simulate(panel, signals, cost_bps=10, sell_extra_bps=5, max_turnover=0.30,
+             delist_events=None, *, models=SIGNALS, market=None, valuation_end=None):
+    if market is None:
+        market = prepare_market(panel, delist_events)
+    opening, can_buy, can_sell, eligible, sectors, mark_expiry = market
     rate = cost_bps / 10_000
     sale_rate = (cost_bps + sell_extra_bps) / 10_000
     cohorts = {}
@@ -39,11 +45,12 @@ def simulate(panel, signals, cost_bps=10, sell_extra_bps=5, max_turnover=0.30,
             key: target_weights(
                 universe, sectors.loc[signal_date], overview[key] if key != "benchmark" else None,
             ).reindex(opening.columns, fill_value=0).to_numpy()
-            for key in ("benchmark", *SIGNALS)
+            for key in ("benchmark", *models)
         }
     ledger = []
-    period = opening.loc[min(cohorts):signals["label_end"].max()]
-    for model in ("benchmark", *SIGNALS):
+    end = signals["label_end"].max() if valuation_end is None else valuation_end
+    period = opening.loc[min(cohorts):end]
+    for model in ("benchmark", *models):
         units = np.zeros(opening.shape[1])
         last_marks = np.zeros_like(units)
         cash = previous_nav = 1.0

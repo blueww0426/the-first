@@ -7,7 +7,8 @@ import pandas as pd
 
 from reversal.backtest import simulate, target_weights
 from reversal.data import synthetic_panel
-from reversal.signals import make_signals, walk_forward
+from reversal.experiment import ARMS
+from reversal.signals import fit_variants, make_signals, walk_forward
 
 
 class ProtocolTests(unittest.TestCase):
@@ -28,6 +29,15 @@ class ProtocolTests(unittest.TestCase):
             self.scores.loc[self.scores.date.eq(first), "conditional"],
             scores.loc[scores.date.eq(first), "conditional"],
         )
+
+    def test_matched_arms_share_rows_and_training_cutoff(self):
+        scores, audit = fit_variants(self.features, self.start, ARMS)
+        self.assertTrue(scores[list(ARMS)].notna().all().all())
+        self.assertTrue(audit.groupby("date").model.nunique().eq(6).all())
+        self.assertTrue(audit.groupby("date").latest_training_label_end.nunique().eq(1).all())
+        without_news = self.features.drop(columns=["news_known", "negative_news"])
+        legacy, _ = walk_forward(without_news, self.start)
+        np.testing.assert_allclose(scores["peers_state"], legacy["conditional"])
 
     def test_targets_match_sector_benchmark(self):
         names = pd.Index(["a", "b", "c", "d", "e"])

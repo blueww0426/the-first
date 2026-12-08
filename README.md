@@ -2,7 +2,7 @@
 
 一项独立的股票研究项目。它比较股票自身的跌幅、相对行业的跌幅和相对动态同类股的跌幅，再检验换手冲击、市场压力和盈利预测修正能否帮助区分短期修复与延续。
 
-**真实数据结果**　2024-01-08 至 2026-09-21，条件反转组合扣费后年化为 **7.95%**，同股票池等权基准为 **6.98%**，年化相对收益为 **+0.91%**。交易成本翻倍后，条件模型的年化相对收益为 **−0.28%**。研究设定、各对照组和局限见 [真实数据回测报告](docs/market-backtest.md)。
+**六组统一对照**　2024-01-08 至 2026-09-21，给三种偏离指标分别加入换手和市场压力后，净相对收益的点估计均提高。动态同类股条件模型相对等权基准年化 **+0.91%**，相对原始偏离条件模型仅 **+0.07%**，两项区间均跨零。见 [六组对照、归因与稳健性报告](docs/experiment.md) 和 [首版回测](docs/market-backtest.md)。
 
 ## 快速运行
 
@@ -20,7 +20,10 @@ python -m reversal --demo --out runs/demo
 python -m pip install -r requirements-data.txt
 python -m reversal.snapshot --snapshot data/ashare_pit.duckdb --out data/free-data-v0.csv.gz --events-out data/delist-events.csv
 python -m reversal --panel data/free-data-v0.csv.gz --delist-events data/delist-events.csv --source-note "FREE_DATA_v0 publisher SHA256 verified; sector ASOF strictly prior; float-cap estimate; 4.8% open filter; zero terminal recovery; no revision coverage" --test-start 2024-01-01 --out runs/market
+python -m reversal.experiment --panel data/free-data-v0.csv.gz --delist-events data/delist-events.csv --out runs/matched-market
 ```
+
+盈利预测修正的字段、覆盖规则和复现实验入口见 [数据说明](docs/data.md#研报级预测修正)。
 
 ## 研究协议
 
