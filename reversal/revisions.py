@@ -10,15 +10,15 @@ REPORT_FIELDS = {"ticker", "report_date", "institution", "fiscal_period", "eps"}
 FIELD_ALIASES = {
     "ticker": ("ts_code", "Stkcd", "证券代码"),
     "report_date": ("Rptdt", "报告公布日", "报告日期"),
-    "institution": ("研究机构代码", "org_name", "研究机构名称"),
+    "institution": ("研究机构代码", "Brokern", "org_name", "研究机构名称", "证券公司名称"),
     "fiscal_period": ("quarter", "Fenddt", "预测终止日"),
     "eps": ("Feps", "每股收益"),
 }
 
 
-def dates(values):
+def dates(values, errors="raise"):
     text = values.astype("string").str.strip()
-    return pd.to_datetime(text.str.replace("-", "", regex=False), format="%Y%m%d", errors="raise")
+    return pd.to_datetime(text.str.replace("-", "", regex=False), format="%Y%m%d", errors=errors)
 
 
 def normalized_reports(report_file, security_map=None):
@@ -30,7 +30,8 @@ def normalized_reports(report_file, security_map=None):
                 table = table.rename(columns={source: name})
     if not REPORT_FIELDS.issubset(table):
         raise ValueError(f"Missing analyst report columns: {sorted(REPORT_FIELDS - set(table))}")
-    availability = table.get("available_date")
+    platform_date = table.get("DeclareDate")
+    availability = table.get("available_date", platform_date)
     table = table[list(sorted(REPORT_FIELDS))].copy()
     table["ticker"] = table["ticker"].str.strip().str.upper()
     table["institution"] = table["institution"].str.strip()
@@ -47,14 +48,20 @@ def normalized_reports(report_file, security_map=None):
         table = table.loc[table["ticker"].notna()].copy()
     if not table["ticker"].str.fullmatch(r"CN:(SSE|SZSE):\d{6}").fillna(False).all():
         raise ValueError("Use Tushare 600000.SH or canonical CN:SSE:600000 ticker format")
-    table["report_date"] = dates(table["report_date"])
+    table["report_date"] = dates(table["report_date"], errors="coerce")
     fiscal = table["fiscal_period"].str.strip().str.upper().str.extract(
         r"^(\d{4})(?:Q4|-12-31|1231)$", expand=False,
     )
     table["fiscal_year"] = pd.to_numeric(fiscal, errors="coerce")
     table["eps"] = pd.to_numeric(table["eps"], errors="coerce")
     if availability is not None:
-        table["report_date"] = pd.concat([table["report_date"], dates(availability)], axis=1).max(axis=1)
+        known_dates = [table["report_date"], dates(availability, errors="coerce")]
+        if platform_date is not None:
+            public = dates(platform_date, errors="coerce")
+            known_dates.append(public)
+        table["report_date"] = pd.concat(known_dates, axis=1).max(axis=1)
+        if platform_date is not None:
+            table.loc[public.isna(), "report_date"] = pd.NaT
     table = table.replace([np.inf, -np.inf], np.nan).dropna(
         subset=["report_date", "institution", "eps", "fiscal_year"],
     )
@@ -79,7 +86,10 @@ def daily_revisions(table, trading_days, start=None, end=None, max_age_days=180)
     paired["change"] = np.sign(paired["eps"] - previous.loc[paired.index])
     index = calendar.searchsorted(paired["report_date"].to_numpy(dtype="datetime64[ns]"), side="right")
     paired["effective"] = pd.Series(calendar.take(index.clip(max=len(calendar) - 1)), index=paired.index)
-    paired = paired.loc[(index < len(calendar)) & paired["effective"].dt.year.eq(paired["fiscal_year"])]
+    paired = paired.loc[
+        (index < len(calendar)) & paired["report_date"].ge(calendar[0])
+        & paired["effective"].dt.year.eq(paired["fiscal_year"])
+    ]
     if paired.empty:
         raise ValueError("No comparable same-institution, same-year forecast pairs")
     coverage = calendar[(calendar >= (start or calendar[0])) & (calendar <= (end or calendar[-1]))]
@@ -117,7 +127,7 @@ def attach_revisions(panel, path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reports", required=True, type=Path)
+    parser.add_argument("--reports", required=True, type=Path, nargs="+")
     parser.add_argument("--calendar", required=True, type=Path, help="CSV or compressed panel with date")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -131,7 +141,10 @@ def main():
         codes = tickers.str.rsplit(":", n=1).str[-1]
         unique = ~codes.duplicated(keep=False)
         security_map = dict(zip(codes[unique], tickers[unique]))
-    result = daily_revisions(normalized_reports(args.reports, security_map), calendar)
+    reports = pd.concat(
+        [normalized_reports(path, security_map) for path in args.reports], ignore_index=True,
+    ).drop_duplicates()
+    result = daily_revisions(reports, calendar)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     result.to_csv(args.out, index=False)
     print(f"{len(result):,} stock-session rows with observed EPS revision coverage")

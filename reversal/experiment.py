@@ -59,11 +59,12 @@ def period_attribution(ledger):
     return pd.DataFrame(rows)
 
 
-def paired_intervals(ledger, block=20, draws=2000, seed=601):
+def paired_intervals(ledger, block=20, draws=2000, seed=601, pairs=None):
     returns = log_returns(ledger)
-    pairs = [(model, "benchmark") for model in ARMS]
-    pairs += [(f"{s}_state", f"{s}_simple") for s in DEVIATIONS]
-    pairs += [(STATE_MODEL, "raw_state"), (STATE_MODEL, "industry_state")]
+    if pairs is None:
+        pairs = [(model, "benchmark") for model in ARMS]
+        pairs += [(f"{s}_state", f"{s}_simple") for s in DEVIATIONS]
+        pairs += [(STATE_MODEL, "raw_state"), (STATE_MODEL, "industry_state")]
     rng = np.random.default_rng(seed)
     starts = rng.integers(0, len(returns) - block + 1, size=(draws, int(np.ceil(len(returns) / block))))
     indices = (starts[..., None] + np.arange(block)).reshape(draws, -1)[:, :len(returns)]
@@ -184,9 +185,18 @@ def main():
         if not features["news_known"].any() or not features["negative_news"].any():
             raise ValueError("Revision input contains no usable negative revisions and coverage")
         models = {STATE_MODEL: ARMS[STATE_MODEL], "peers_state_eps": ("peers", True, True)}
-        augmented, _ = fit_variants(features, args.test_start, models)
+        augmented, eps_coefficients = fit_variants(features, args.test_start, models)
         eps_ledger = simulate(panel, augmented, market=market, models=models)
-        tables["eps_increment"] = summarize(eps_ledger)
+        eps_ic = rank_ic(augmented, models)
+        tables["eps_increment"] = summarize(eps_ledger).merge(
+            eps_ic.groupby("model")["rank_ic"].mean().rename("mean_rank_ic"),
+            on="model", how="left",
+        )
+        tables["eps_paired_intervals"] = paired_intervals(eps_ledger, pairs=[
+            ("peers_state_eps", STATE_MODEL), ("peers_state_eps", "benchmark"),
+        ])
+        tables["eps_period_attribution"] = period_attribution(eps_ledger)
+        tables["eps_training_audit"] = eps_coefficients
         tables["eps_coverage"] = augmented.groupby("date")[["news_known", "negative_news"]].mean().reset_index()
     metadata = {
         "input_sha256": fingerprint(args.panel), "delist_events_sha256": fingerprint(args.delist_events),

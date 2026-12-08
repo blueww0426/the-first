@@ -52,7 +52,7 @@
 
 ## 数据状态与复现
 
-本报告仅使用量价条件。盈利预测修正已保留独立接入和成对比较入口，等待研报明细，因此正文业绩未包含该变量。 [研报级数据接入](data.md#研报级预测修正)
+本公开报告使用量价条件。盈利预测修正通过独立入口在有授权的本地研报数据上另行比较。 [研报级数据接入](data.md#研报级预测修正)
 
 下载并转换数据后运行 `python -m reversal.experiment --panel data/free-data-v0.csv.gz --delist-events data/delist-events.csv --out runs/matched-market`。图表可在安装 `matplotlib` 后通过 `python -m reversal.figures --run runs/matched-market --out docs/experiment` 重建。
 

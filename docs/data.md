@@ -38,15 +38,17 @@ python -m reversal.snapshot --snapshot data/ashare_pit.duckdb --out data/free-da
 
 ## 研报级预测修正
 
-本版发布结果使用量价条件。盈利预测修正入口已通过时间对齐测试，仍需有权限的研报级历史导出才能产生实证结果。
+公开报告中的六组结果使用量价条件。盈利预测修正需要有权限的研报级历史导出，代码可以在本地生成其独立对照结果。
 
 可用来源为 CSMAR 的「中国上市公司分析师预测研究数据库 → 预测数据 → 分析师预测指标文件」，或 Tushare `report_rc`。按报告公布日获取 **2017-01-01 至 2026-09-24** 的沪深 A 股。必需字段为证券代码、报告公布日、机构代码或名称、预测财期、预测 EPS。若有可信的首次可用日期，可另提供 `available_date`。可直接传入 Tushare 的 `ts_code, report_date, org_name, quarter, eps`，CSMAR 可保留对应的中文列名或使用 `ticker, report_date, institution, fiscal_period, eps`。采用 UTF-8 CSV，仅保留一行字段表头。 [CSMAR 数据表使用指南](https://www.ckgsb.com/uploads/report/file/201411/28/1417161298247596.pdf#page=7) · [Tushare 接口说明](https://tushare.pro/document/2?doc_id=292)
 
 转换时按同一股票、机构与年度财期比较最近 180 天内的前后两次 EPS。只有日期时，从报告日之后的首个交易日开始使用。若有较晚的首次可用日期，以较晚日期为准。一个机构同日多条数据取中位数，再合并机构方向。已观测期间的无新修正记零，覆盖未知保留缺失。实跑前应核查供数覆盖、机构标识一致性和送转股前后的 EPS 口径。
+
+CSMAR 的原始列名 `Stkcd, Rptdt, Fenddt, Brokern, Feps, DeclareDate` 可直接导入。有 `DeclareDate` 时必须有有效的平台发布日期，并取报告日期、平台发布日期和已提供首次可用日期中的最晚日期。拆分导出可将多个文件一起传给 `--reports`，清洗后统一去重，再做机构内匹配。
 
 ```bash
 python -m reversal.revisions --reports data/analyst-reports.csv --calendar data/free-data-v0.csv.gz --out data/eps-revisions.csv
 python -m reversal.experiment --panel data/free-data-v0.csv.gz --delist-events data/delist-events.csv --revision-daily data/eps-revisions.csv --out runs/market-with-eps
 ```
 
-可选运行会在同一面板比较同类股条件模型及加入 EPS 修正的版本，并输出逐周覆盖率。研报级原始数据和派生的个股级数据保留在本地。
+可选运行会在同一面板比较同类股条件模型及加入 EPS 修正的版本，并输出逐周覆盖率、Rank IC、配对区间、分期归因和训练时点审计。机构订阅的研报及其独立回测产物保留在获准使用的本地环境。
