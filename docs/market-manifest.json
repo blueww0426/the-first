@@ -1,0 +1,18 @@
+{
+  "data_kind": "externally_supplied",
+  "source_note": "FREE_DATA_v0 publisher SHA256 verified; sector ASOF strictly prior; float-cap estimate; 4.8% open filter; zero terminal recovery; no revision coverage",
+  "input_sha256": "067afe22700e5951e6744c3813a879f7fa33d4ed9de7a239481c7fdeccd46826",
+  "delist_events_sha256": "cc2227d71ff883f6fff12c86e410ddb75110d36f4e51dbb6544e8a5bef1a1d2e",
+  "test_start": "2024-01-01",
+  "first_prediction": "2024-01-05",
+  "last_prediction": "2026-09-11",
+  "panel_rows": 6186509,
+  "prediction_weeks": 139,
+  "unlabeled_predictions": 5,
+  "cost_bps": 10,
+  "sell_extra_bps": 5,
+  "turnover_limit": 0.3,
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "pandas": "3.0.1"
+}
