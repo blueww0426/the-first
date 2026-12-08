@@ -30,7 +30,8 @@ def prepare_market(panel, delist_events=None):
 
 
 def simulate(panel, signals, cost_bps=10, sell_extra_bps=5, max_turnover=0.30,
-             delist_events=None, *, models=SIGNALS, market=None, valuation_end=None):
+             delist_events=None, *, models=SIGNALS, market=None, valuation_end=None,
+             rebalance_band=0.0):
     if market is None:
         market = prepare_market(panel, delist_events)
     opening, can_buy, can_sell, eligible, sectors, mark_expiry = market
@@ -72,6 +73,10 @@ def simulate(panel, signals, cost_bps=10, sell_extra_bps=5, max_turnover=0.30,
             if day in cohorts:
                 target = cohorts[day][model]
                 desired = target * nav_before - marked
+                if rebalance_band and day != period.index[0]:
+                    average_weight = 1 / (target > 0).sum()
+                    deferred = (target > 0) & (np.abs(desired) < rebalance_band * average_weight * nav_before)
+                    desired[deferred] = 0.0
                 planned = max(np.maximum(desired, 0).sum(), np.maximum(-desired, 0).sum())
                 limit = nav_before if day == period.index[0] else max_turnover * nav_before
                 if planned > limit:

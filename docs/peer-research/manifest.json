@@ -1,0 +1,18 @@
+{
+  "evaluation": "retrospective replay of a previously examined market interval",
+  "panel_sha256": "067afe22700e5951e6744c3813a879f7fa33d4ed9de7a239481c7fdeccd46826",
+  "delist_events_sha256": "cc2227d71ff883f6fff12c86e410ddb75110d36f4e51dbb6544e8a5bef1a1d2e",
+  "valuation_start": "2024-01-08",
+  "valuation_end": "2026-09-21",
+  "weeks": 139,
+  "scored": 38711,
+  "labeled": 38706,
+  "formation_days": 5,
+  "estimation_days": 60,
+  "neighbors_max": 5,
+  "projection_penalty": 10.0,
+  "prediction_penalty": 10.0,
+  "spline_break": 0.6,
+  "numpy": "2.3.5",
+  "pandas": "3.0.1"
+}

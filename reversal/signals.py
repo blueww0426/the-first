@@ -7,6 +7,7 @@ FORMATION = 5
 HORIZON = 5
 PEER_HISTORY = 60
 SIGNALS = ("raw", "industry", "peers", "conditional")
+RESIDUAL_COLUMNS = ("market_industry_return", "market_industry_peer_return", "residual_peer_return")
 
 
 def wide(panel, name):
@@ -18,9 +19,39 @@ def signed_rank(values):
     return 2 * (values.rank(method="average") - 0.5) / values.count() - 1
 
 
-def peer_returns(history, formation, sizes, turnover, neighbors=(5,)):
+def regularized_fitted_return(history, formation, stock_returns, ridge=10.0):
+    """Predict formation log return using a fit on the preceding window only."""
+    mean = history.mean(axis=0)
+    scale = history.std(axis=0)
+    scale = np.where(scale > 1e-12, scale, 1.0)
+    standardized = (history - mean) / scale
+    penalty = np.eye(history.shape[1]) * ridge
+    beta = np.linalg.solve(standardized.T @ standardized + penalty,
+                           standardized.T @ (stock_returns - stock_returns.mean()))
+    return float(len(formation) * stock_returns.mean() + ((formation - mean) / scale).sum(axis=0) @ beta)
+
+
+def residual_correlation(history, broad, ridge=10.0):
+    """Correlation of trailing residuals after market and sector subtraction."""
+    count = history.shape[1]
+    sector = (history.sum(axis=1, keepdims=True) - history) / (count - 1)
+    factors = np.stack([broad, sector - broad], axis=-1).transpose(1, 0, 2)
+    factors -= factors.mean(axis=1, keepdims=True)
+    scale = factors.std(axis=1, keepdims=True)
+    factors /= np.where(scale > 1e-12, scale, 1)
+    targets = (history - history.mean(axis=0)).T[..., None]
+    transposed = factors.transpose(0, 2, 1)
+    coefficients = np.linalg.solve(transposed @ factors + ridge * np.eye(2), transposed @ targets)
+    residuals = (targets - factors @ coefficients)[..., 0]
+    norms = np.linalg.norm(residuals, axis=1, keepdims=True)
+    normalized = np.divide(residuals, norms, out=np.zeros_like(residuals), where=norms > 1e-12)
+    return np.clip(normalized @ normalized.T, -1, 1)
+
+
+def peer_returns(history, formation, sizes, turnover, neighbors=(5,), observed=None, market=None):
     """Equal-weight sector return and distance-weighted nearest-peer return."""
-    output = np.full((len(formation), 1 + len(neighbors)), np.nan)
+    count = 1 + len(neighbors) + (len(RESIDUAL_COLUMNS) if market is not None else 0)
+    output = np.full((len(formation), count), np.nan)
     complete = np.isfinite(history).all(axis=0)
     centered = history - np.nanmean(history, axis=0)
     norms = np.linalg.norm(centered, axis=0)
@@ -32,11 +63,15 @@ def peer_returns(history, formation, sizes, turnover, neighbors=(5,)):
     correlations = np.clip(normalized.T @ normalized, -1, 1)
     size_rank = signed_rank(sizes[usable]).to_numpy()
     turn_rank = signed_rank(turnover[usable]).to_numpy()
-    distances = (
-        (1 - correlations) / 2
-        + 0.25 * np.abs(size_rank[:, None] - size_rank[None, :])
+    traits = (
+        0.25 * np.abs(size_rank[:, None] - size_rank[None, :])
         + 0.25 * np.abs(turn_rank[:, None] - turn_rank[None, :])
     )
+    distances = (1 - correlations) / 2 + traits
+    residual_distances = None
+    if market is not None and np.isfinite(market[:, usable]).all():
+        clean_corr = residual_correlation(history[:, usable], market[:len(history), usable])
+        residual_distances = (1 - clean_corr) / 2 + traits
     for local, stock in enumerate(usable):
         # Freeze neighbor ordering before the five-day formation window.
         ordered = np.argsort(distances[local], kind="stable")
@@ -51,10 +86,28 @@ def peer_returns(history, formation, sizes, turnover, neighbors=(5,)):
             if np.isfinite(formation[picks]).all():
                 weights = 1 / (0.10 + distances[local, ordered[:k]])
                 output[stock, column] = np.average(formation[picks], weights=weights)
+        if residual_distances is not None and np.isfinite(output[stock, :1 + len(neighbors)]).all():
+            other = observed[:, candidates]
+            broad = market[:, stock]
+            if not np.isfinite(other).all():
+                continue
+            industry = other.mean(axis=1)
+            factors = np.column_stack([broad, industry - broad])
+            cut = len(history)
+            target = history[:, stock]
+            col = 1 + len(neighbors)
+            output[stock, col] = regularized_fitted_return(factors[:cut], factors[cut:], target)
+            for col, distance in enumerate((distances, residual_distances), start=col + 1):
+                picks = np.argsort(distance[local], kind="stable")
+                picks = picks[picks != local][:5]
+                weights = 1 / (0.10 + distance[local, picks])
+                peer = np.average(observed[:, usable[picks]], axis=1, weights=weights)
+                augmented = np.column_stack([factors, peer - industry])
+                output[stock, col] = regularized_fitted_return(augmented[:cut], augmented[cut:], target)
     return output
 
 
-def make_signals(panel, horizons=(HORIZON,), neighbors=(5,)):
+def make_signals(panel, horizons=(HORIZON,), neighbors=(5,), *, residual_models=False):
     close = wide(panel, "close")
     opening = wide(panel, "open")
     turns = wide(panel, "turnover")
@@ -64,7 +117,11 @@ def make_signals(panel, horizons=(HORIZON,), neighbors=(5,)):
     revision = wide(panel, "earnings_revision") if "earnings_revision" in panel else None
     log_close = np.log(close)
     daily = log_close.diff()
-    market_vol = daily.where(eligible.shift(1, fill_value=False)).mean(axis=1).rolling(20).std()
+    market_members = daily.where(eligible.shift(1, fill_value=False))
+    market_vol = market_members.mean(axis=1).rolling(20).std()
+    if residual_models:
+        market_count = market_members.notna().sum(axis=1)
+        market_total = market_members.sum(axis=1)
     formation_returns = log_close - log_close.shift(FORMATION)
     typical_turn = turns.rolling(20, min_periods=20).median()
     windows = pd.Series(np.arange(len(close)), index=close.index)
@@ -86,13 +143,32 @@ def make_signals(panel, horizons=(HORIZON,), neighbors=(5,)):
         if snapshot.empty:
             continue
         comparison_columns = ["sector_return", *peer_columns]
+        if residual_models:
+            comparison_columns.extend(RESIDUAL_COLUMNS)
         snapshot[comparison_columns] = np.nan
-        history = daily.iloc[peer_date - PEER_HISTORY + 1:peer_date + 1]
+        historical_start = peer_date - PEER_HISTORY + 1
+        history = daily.iloc[historical_start:peer_date + 1]
+        if residual_models:
+            observed = daily.iloc[historical_start:t + 1]
+            market_window = market_members.loc[observed.index]
+            total = market_total.loc[observed.index].to_numpy()[:, None]
+            count = market_count.loc[observed.index].to_numpy()[:, None]
         for _, group in snapshot.groupby("prior_sector", sort=False):
             names = group.index
+            local_observed = local_market = None
+            if residual_models:
+                own = market_window[names].to_numpy()
+                included = np.isfinite(own)
+                denominator = count - included
+                local_market = np.divide(
+                    total - np.where(included, own, 0), denominator,
+                    out=np.full(own.shape, np.nan), where=denominator > 0,
+                )
+                local_observed = observed[names].to_numpy()
             comparison = peer_returns(
                 history[names].to_numpy(), group["raw_return"].to_numpy(),
                 group["size"].to_numpy(), group["turn_level"].to_numpy(), neighbors,
+                local_observed, local_market,
             )
             snapshot.loc[names, comparison_columns] = comparison
         current = eligible.iloc[t] & snapshot["sector"].eq(snapshot["prior_sector"])
@@ -105,6 +181,10 @@ def make_signals(panel, horizons=(HORIZON,), neighbors=(5,)):
             name = "peers" if k == 5 else f"peers_{k}"
             snapshot[name] = signed_rank(snapshot[f"peer_return_{k}"] - snapshot["raw_return"])
         snapshot["peer_return"] = snapshot["peer_return_5"]
+        if residual_models:
+            snapshot["market_industry"] = signed_rank(snapshot[RESIDUAL_COLUMNS[0]] - snapshot["raw_return"])
+            snapshot["market_industry_peer"] = signed_rank(snapshot[RESIDUAL_COLUMNS[1]] - snapshot["raw_return"])
+            snapshot["residual_peer"] = signed_rank(snapshot[RESIDUAL_COLUMNS[2]] - snapshot["raw_return"])
         snapshot["turn_level"] = signed_rank(snapshot["turn_level"])
         snapshot["turn_shock"] = signed_rank(snapshot["turn_now"] / typical_turn.iloc[peer_date])
         past_vol = market_vol.iloc[max(0, t - 251):t + 1].dropna()
@@ -149,7 +229,7 @@ def walk_forward(features, test_start, min_weeks=52, ridge=10.0):
     )
 
 
-def fit_variants(features, test_start, variants, min_weeks=52, ridge=10.0):
+def fit_variants(features, test_start, variants, min_weeks=52, ridge=10.0, *, nonlinear_models=()):
     """Reuse one rolling return target, training set and Ridge penalty for all arms."""
     output = features.copy()
     designs = {}
@@ -160,6 +240,12 @@ def fit_variants(features, test_start, variants, min_weeks=52, ridge=10.0):
         design = output[[deviation, *terms]].copy()
         for column in terms:
             design[f"{deviation}_x_{column}"] = design[column] * design[deviation]
+        if name in nonlinear_models:
+            score = design[deviation]
+            design["weak_tail"] = (score - 0.60).clip(lower=0)
+            design["strong_tail"] = (-score - 0.60).clip(lower=0)
+            design["shock_tail_x_deviation"] = score * (output["turn_shock"] - 0.60).clip(lower=0)
+            design["stress_tail_x_deviation"] = score * (output["stress"] - 0.60).clip(lower=0)
         design.insert(0, "intercept", 1.0)
         penalty = np.diag([0] + [ridge] * (design.shape[1] - 1))
         designs[name] = (design.to_numpy(), design.columns, penalty)

@@ -6,7 +6,7 @@
 
 **公开样本外区间**　2024-01-08 至 2026-09-21 · 656 个交易日 · 139 个信号周。
 
-[实验报告](docs/experiment.md) · [数据与成交口径](docs/data.md) · [完整绩效表](docs/experiment/matched_results.csv) · [运行清单](docs/experiment/manifest.json)
+[实验报告](docs/experiment.md) · [动态同类股增量检验](docs/peer-research.md) · [数据与成交口径](docs/data.md) · [完整绩效表](docs/experiment/matched_results.csv)
 
 ## 研究结论
 
@@ -65,6 +65,8 @@ python -m reversal.experiment --panel data/free-data-v0.csv.gz --delist-events d
 ~~~
 
 主实验输出六组绩效、逐周 Rank IC、训练时点审计、日度组合账本、配对区间和参数敏感性。公开汇总位于 [docs/experiment](docs/experiment/)，早期单次回测保存在 [首版回测报告](docs/market-backtest.md)。
+
+同类股增量检验进一步比较市场／行业残差、两种近邻回归、带固定折点的岭回归和小额改单过滤。复现命令与阶段结果见 [增量检验报告](docs/peer-research.md)。
 
 ## 研究依据
 
