@@ -1,0 +1,9 @@
+{
+  "evaluation": "historical replay",
+  "input_sha256": "067afe22700e5951e6744c3813a879f7fa33d4ed9de7a239481c7fdeccd46826",
+  "event_sha256": "cc2227d71ff883f6fff12c86e410ddb75110d36f4e51dbb6544e8a5bef1a1d2e",
+  "weeks": 139,
+  "first_signal": "2024-01-05",
+  "last_signal": "2026-09-11",
+  "last_valuation": "2026-09-21"
+}

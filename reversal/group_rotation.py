@@ -37,8 +37,8 @@ def standardized(values):
     return center, np.where(spread > 1e-10, spread, 1.0)
 
 
-def split_by_traits(traits):
-    """Recursively divide a large group at the median of its principal axis."""
+def split_by_traits(traits, method="principal"):
+    """Recursively form equal-sized halves from a principal or centroid split."""
     if len(traits) <= MAX_FINE_GROUP:
         return [traits.index]
     matrix = traits.to_numpy()
@@ -48,12 +48,23 @@ def split_by_traits(traits):
     axis *= np.sign(axis[np.argmax(np.abs(axis))])
     ordered = np.argsort(unit @ axis, kind="stable")
     half = len(ordered) // 2
-    return split_by_traits(traits.iloc[ordered[:half]]) + split_by_traits(traits.iloc[ordered[half:]])
+    if method == "centroid":
+        for _ in range(12):
+            left = unit[ordered[:half]].mean(axis=0)
+            right = unit[ordered[half:]].mean(axis=0)
+            difference = ((unit - left) ** 2).sum(axis=1) - ((unit - right) ** 2).sum(axis=1)
+            updated = np.argsort(difference, kind="stable")
+            if set(updated[:half]) == set(ordered[:half]):
+                break
+            ordered = updated
+    return (split_by_traits(traits.iloc[ordered[:half]], method)
+            + split_by_traits(traits.iloc[ordered[half:]], method))
 
 
-def groups_for_period(traits, industries, date):
+def groups_for_period(traits, industries, date, views=None):
     rng = np.random.default_rng(SEED + date.toordinal())
-    output = {kind: {} for kind in GROUPINGS}
+    views = {} if views is None else views
+    output = {kind: {} for kind in (*GROUPINGS, *views)}
     for industry, rows in traits.groupby(industries, sort=True):
         if len(rows) < MIN_GROUP:
             continue
@@ -66,6 +77,10 @@ def groups_for_period(traits, industries, date):
             output["fine"][label] = members
             output["shuffled"][label] = pd.Index(shuffled[offset:offset + len(members)])
             offset += len(members)
+        for kind, (features, method) in views.items():
+            for n, members in enumerate(split_by_traits(features.loc[rows.index], method), start=1):
+                label = industry if len(splits) == 1 else f"{industry} / {n}"
+                output[kind][label] = members
     return output
 
 
@@ -96,6 +111,33 @@ def baskets(values, memberships, eligible=None):
         required = max(4, int(np.ceil(len(members) * 0.6)))
         output[name] = component.mean(axis=1).where(component.count(axis=1).ge(required))
     return pd.DataFrame(output, index=values.index)
+
+
+def co_movement(window, grouping, quarter):
+    """Measure subsequent residual correlation for the current quarter's splits."""
+    residuals = {}
+    for industry, members in grouping["industry"].items():
+        if len(members) > MAX_FINE_GROUP:
+            daily = window[members]
+            residuals[industry] = daily.sub(daily.mean(axis=1), axis=0)
+    rows = []
+    for family, groups in grouping.items():
+        if family == "industry":
+            continue
+        moments = []
+        for label, members in groups.items():
+            parent = label.rsplit(" / ", 1)[0]
+            if "/" not in label or parent not in residuals:
+                continue
+            correlation = residuals[parent][members].corr(min_periods=25).to_numpy()
+            values = correlation[np.triu_indices(len(members), k=1)]
+            moments.extend(values[np.isfinite(values)])
+        if moments:
+            rows.append({
+                "quarter": str(quarter), "grouping": family, "pairs": len(moments),
+                "subsequent_mean_residual_correlation": float(np.mean(moments)),
+            })
+    return rows
 
 
 def ridge_prediction(x, y, current):
@@ -164,7 +206,7 @@ def fit_group(source, target, market, response, i, matured):
     return baseline, enhanced, edges
 
 
-def make_group_scores(panel, market_data, test_start):
+def make_group_scores(panel, market_data, test_start, views_factory=None):
     opening, _, _, eligible, sectors, _ = market_data
     close = wide(panel, "close")
     daily = np.log(close).diff()
@@ -183,7 +225,7 @@ def make_group_scores(panel, market_data, test_start):
     market_next = forward.where(roster).mean(axis=1)
     label_end = pd.Series(executions, index=date).shift(-1)
     quarters = date.to_period("Q")
-    output, audits, membership_audit, latest_edges = [], [], [], []
+    output, audits, membership_audit, latest_edges, cohesion, predictions = [], [], [], [], [], []
     latest_signals = latest_groups = latest_source = None
     for quarter in quarters.unique():
         positions = np.flatnonzero(quarters == quarter)
@@ -193,7 +235,9 @@ def make_group_scores(panel, market_data, test_start):
         if t0 <= TRAIT_DAYS:
             continue
         traits = historic_traits(daily, cap, turn, eligible, t0)
-        grouping = groups_for_period(traits, sectors.iloc[t0 - 1], date[positions[0]])
+        views = None if views_factory is None else views_factory(traits, daily, cap, turn, t0)
+        grouping = groups_for_period(traits, sectors.iloc[t0 - 1], date[positions[0]], views)
+        models = [f"{kind}_{variant}" for kind in grouping for variant in ("own", "network")]
         grouped = {
             kind: (baskets(weekly, groups).sub(market, axis=0),
                    baskets(forward, groups).sub(market_next, axis=0))
@@ -208,7 +252,7 @@ def make_group_scores(panel, market_data, test_start):
                 continue
             matured = label_end.index[label_end.lt(day)][-TRAIN_WEEKS:]
             signal = pd.DataFrame(index=roster.columns[roster.loc[day]])
-            edges_today = []
+            edges_today, predictions_today = [], []
             for kind, groups in grouping.items():
                 source, response = grouped[kind]
                 signal[[f"{kind}_own", f"{kind}_network"]] = np.nan
@@ -221,11 +265,17 @@ def make_group_scores(panel, market_data, test_start):
                     own, network, edges = fit_group(source, target, market, response, day, matured)
                     signal.loc[live, [f"{kind}_own", f"{kind}_network"]] = [own, network]
                     edges_today.extend({"date": day, "grouping": kind, **edge} for edge in edges)
-            if not signal[list(MODELS)].notna().any().all():
+                    if views_factory is not None:
+                        predictions_today.append({
+                            "date": day, "grouping": kind, "group": target,
+                            "own": own, "network": network, "label": response.at[day, target],
+                        })
+            if not signal[models].notna().any().all():
                 continue
             signal["label"] = forward.loc[day].reindex(signal.index) - market_next.loc[day]
             signal["date"], signal["execution"], signal["label_end"] = day, executions[i], end
             output.append(signal.rename_axis("ticker").reset_index())
+            predictions.extend(predictions_today)
             audits.append({
                 "date": day, "label_end": end, "last_training_label_end": label_end.loc[matured].max(),
                 "training_weeks": len(matured), "coarse_groups": len(grouping["industry"]),
@@ -236,6 +286,9 @@ def make_group_scores(panel, market_data, test_start):
             latest_groups = grouping["fine"]
             latest_source = grouped["fine"][0].loc[:day].tail(TRAIN_WEEKS)
         if len(output) > count_before_quarter:
+            if views_factory is not None:
+                observed = daily.loc[output[count_before_quarter]["date"].iat[0]:output[-1]["date"].iat[0]]
+                cohesion.extend(co_movement(observed, grouping, quarter))
             membership_audit = [
                 {"quarter": str(quarter), "grouping": kind, "group": name, "members": len(members),
                  **traits.loc[members].median().to_dict()}
@@ -261,6 +314,7 @@ def make_group_scores(panel, market_data, test_start):
     return (
         pd.concat(output, ignore_index=True), pd.DataFrame(audits), pd.DataFrame(latest_edges),
         pd.DataFrame(membership_audit), latest_source.corr(min_periods=MIN_WEEKS), pd.DataFrame(plan),
+        pd.DataFrame(cohesion), pd.DataFrame(predictions),
     )
 
 
@@ -274,7 +328,7 @@ def main():
     panel = load_panel(args.panel)
     events = pd.read_csv(args.delist_events, parse_dates=["date"]) if args.delist_events else None
     market = prepare_market(panel, events)
-    scores, audit, edges, membership, same_week, plan = make_group_scores(panel, market, args.test_start)
+    scores, audit, edges, membership, same_week, plan, _, _ = make_group_scores(panel, market, args.test_start)
     print(f"{audit.date.nunique()} evaluated group rotation weeks", flush=True)
     ic = rank_ic(scores.dropna(subset=list(MODELS)), MODELS)
     performance, intervals, periods = [], [], []

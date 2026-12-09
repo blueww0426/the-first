@@ -6,7 +6,7 @@
 
 **公开样本外区间**　2024-01-08 至 2026-09-21 · 656 个交易日 · 139 个信号周。
 
-[实验报告](docs/experiment.md) · [动态同类股增量检验](docs/peer-research.md) · [领先—滞后研究](docs/lead-lag.md) · [细分组轮动](docs/group-rotation.md) · [数据与成交口径](docs/data.md) · [完整绩效表](docs/experiment/matched_results.csv)
+[实验报告](docs/experiment.md) · [动态同类股增量检验](docs/peer-research.md) · [领先—滞后研究](docs/lead-lag.md) · [细分组轮动](docs/group-rotation.md) · [冲击响应分组](docs/shock-classification.md) · [数据与成交口径](docs/data.md) · [完整绩效表](docs/experiment/matched_results.csv)
 
 ## 研究结论
 
@@ -71,6 +71,8 @@ python -m reversal.experiment --panel data/free-data-v0.csv.gz --delist-events d
 领先—滞后研究比较固定行业、对称近邻、有向近邻和规模匹配的随机近邻。全样本有向冲击的五日分组收益差为 +0.41%，费后相对个股基线的配对年化增量约为 −0.01%。 [领先—滞后研究](docs/lead-lag.md)
 
 周度组间轮动将大行业按量价特征细分，并比较组内自身趋势、跨组领先关系和随机细分。量价细分组间策略扣费后相对等权年化 −0.32%。 [相关矩阵与策略对照](docs/group-rotation.md)
+
+冲击响应研究按个股对市场涨跌、横截面分化及换手放大的当日和次日反应构造类别。该分类提高了成组后的同期联动，加入组间领先信号后净相对年化为 **−0.13%**，相对同分类自身趋势的净增量为 **−0.24%**。 [冲击响应矩阵、预测精度与九类分组对照](docs/shock-classification.md)
 
 ## 研究依据
 
