@@ -1,0 +1,18 @@
+{
+  "evaluation": "historical replay",
+  "panel_sha256": "067afe22700e5951e6744c3813a879f7fa33d4ed9de7a239481c7fdeccd46826",
+  "delist_events_sha256": "cc2227d71ff883f6fff12c86e410ddb75110d36f4e51dbb6544e8a5bef1a1d2e",
+  "weeks": 139,
+  "first_signal": "2024-01-05",
+  "last_signal": "2026-09-11",
+  "last_valuation": "2026-09-21",
+  "max_fine_group": 28,
+  "min_class_size": 8,
+  "trait_days": 120,
+  "training_weeks": 104,
+  "min_training_weeks": 60,
+  "max_link_sources": 2,
+  "ridge": 5.0,
+  "placebo_seed": 309,
+  "rebalance_band": 0.2
+}

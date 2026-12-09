@@ -7,13 +7,13 @@ from .signals import SIGNALS, signed_rank, wide
 
 
 def target_weights(cohort, sectors, scores=None, tilt=0.50):
-    """Preserve the equal-weight benchmark's target sector totals."""
+    """Tilt equal weights with optional target sector neutrality."""
     benchmark = pd.Series(1 / len(cohort), index=cohort)
     if scores is None:
         return benchmark
     scores = scores.reindex(cohort)
     rank = signed_rank(scores).fillna(0)
-    sector_average = rank.groupby(sectors).transform("mean")
+    sector_average = rank.mean() if sectors is None else rank.groupby(sectors).transform("mean")
     return benchmark * (1 + tilt * (rank - sector_average))
 
 
@@ -31,7 +31,7 @@ def prepare_market(panel, delist_events=None):
 
 def simulate(panel, signals, cost_bps=10, sell_extra_bps=5, max_turnover=0.30,
              delist_events=None, *, models=SIGNALS, market=None, valuation_end=None,
-             rebalance_band=0.0):
+             rebalance_band=0.0, sector_neutral=True):
     if market is None:
         market = prepare_market(panel, delist_events)
     opening, can_buy, can_sell, eligible, sectors, mark_expiry = market
@@ -44,7 +44,8 @@ def simulate(panel, signals, cost_bps=10, sell_extra_bps=5, max_turnover=0.30,
         exec_date = group["execution"].iat[0]
         cohorts[exec_date] = {
             key: target_weights(
-                universe, sectors.loc[signal_date], overview[key] if key != "benchmark" else None,
+                universe, sectors.loc[signal_date] if sector_neutral else None,
+                overview[key] if key != "benchmark" else None,
             ).reindex(opening.columns, fill_value=0).to_numpy()
             for key in ("benchmark", *models)
         }
