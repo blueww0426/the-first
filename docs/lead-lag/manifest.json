@@ -1,0 +1,16 @@
+{
+  "evaluation": "historical replay with sequential estimation",
+  "input_sha256": "067afe22700e5951e6744c3813a879f7fa33d4ed9de7a239481c7fdeccd46826",
+  "delist_events_sha256": "cc2227d71ff883f6fff12c86e410ddb75110d36f4e51dbb6544e8a5bef1a1d2e",
+  "start": "2024-01-08",
+  "end": "2026-09-21",
+  "weeks": 139,
+  "predictions": 38756,
+  "labeled": 38754,
+  "history_sessions": 120,
+  "max_peers": 5,
+  "placebo_seed": 601,
+  "rebalance_band": 0.2,
+  "numpy": "2.3.5",
+  "pandas": "3.0.1"
+}

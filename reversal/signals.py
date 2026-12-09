@@ -229,7 +229,8 @@ def walk_forward(features, test_start, min_weeks=52, ridge=10.0):
     )
 
 
-def fit_variants(features, test_start, variants, min_weeks=52, ridge=10.0, *, nonlinear_models=()):
+def fit_variants(features, test_start, variants, min_weeks=52, ridge=10.0, *,
+                 nonlinear_models=(), additional_terms=None):
     """Reuse one rolling return target, training set and Ridge penalty for all arms."""
     output = features.copy()
     designs = {}
@@ -246,6 +247,8 @@ def fit_variants(features, test_start, variants, min_weeks=52, ridge=10.0, *, no
             design["strong_tail"] = (-score - 0.60).clip(lower=0)
             design["shock_tail_x_deviation"] = score * (output["turn_shock"] - 0.60).clip(lower=0)
             design["stress_tail_x_deviation"] = score * (output["stress"] - 0.60).clip(lower=0)
+        if additional_terms and name in additional_terms:
+            design = pd.concat([design, output[list(additional_terms[name])]], axis=1)
         design.insert(0, "intercept", 1.0)
         penalty = np.diag([0] + [ridge] * (design.shape[1] - 1))
         designs[name] = (design.to_numpy(), design.columns, penalty)
