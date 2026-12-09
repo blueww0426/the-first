@@ -67,3 +67,5 @@ python -m reversal.classification_research --panel data/free-data-v0.csv.gz --de
 ```
 
 [运行清单](shock-classification/manifest.json) · [逐周时点审计](shock-classification/timing_audit.csv)
+
+后续实验固定分类，进一步检验领先方向稳定与来源组异常涨跌能否改善组间预测。 [组间领先关系的条件检验](conditional-transmission.md)

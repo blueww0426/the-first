@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from reversal.backtest import target_weights
+from reversal.conditional_transmission import edge_filters
 from reversal.group_rotation import fit_group, groups_for_period
 
 
@@ -45,3 +46,24 @@ class GroupRotationTests(unittest.TestCase):
         weights = target_weights(index, None, scores)
         self.assertAlmostEqual(weights.sum(), 1)
         self.assertGreater(weights[["a", "b"]].sum(), 0.5)
+
+    def test_source_shock_requires_an_unusual_move_after_market_controls(self):
+        rng = np.random.default_rng(56)
+        controls = rng.normal(size=(104, 3))
+        shock = rng.normal(size=104)
+        peers = (5 * controls[:, 2] + shock)[:, None]
+        label = shock + rng.normal(scale=0.05, size=104)
+        current = np.array([0, 0, 4])
+        calm_forecast, calm_counts = edge_filters(controls, label, current, peers, np.array([20.0]), 0.0)
+        _, shock_counts = edge_filters(controls, label, current, peers, np.array([26.0]), 0.0)
+        self.assertEqual(calm_counts, {"stable_links": 1, "event_links": 0, "stable_event_links": 0})
+        self.assertEqual(calm_forecast["event"], 0)
+        self.assertEqual(shock_counts["stable_event_links"], 1)
+
+    def test_shock_with_reversed_training_sign_fails_stability_filter(self):
+        rng = np.random.default_rng(19)
+        controls = rng.normal(size=(104, 3))
+        source = rng.normal(size=104)
+        label = source * np.repeat([1, -1], 52)
+        _, counts = edge_filters(controls, label, np.zeros(3), source[:, None], np.array([7]), 0)
+        self.assertEqual(counts, {"stable_links": 0, "event_links": 1, "stable_event_links": 0})

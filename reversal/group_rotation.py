@@ -161,10 +161,15 @@ def dependency(x, y, controls):
 
 
 def fit_group(source, target, market, response, i, matured):
+    own, network, edges, _, _ = fit_group_forecasts(source, target, market, response, i, matured)
+    return own, network, edges
+
+
+def fit_group_forecasts(source, target, market, response, i, matured, extension=None):
     own = pd.DataFrame({"own": source[target], "previous": source[target].shift(), "market": market})
     sample = own.loc[matured].assign(y=response.loc[matured, target]).dropna()
     if len(sample) < MIN_WEEKS or own.loc[i].isna().any():
-        return np.nan, np.nan, []
+        return np.nan, np.nan, [], {}, {}
     base_x = sample[own.columns].to_numpy()
     base_y = sample.y.to_numpy()
     live_base = own.loc[i].to_numpy()
@@ -203,10 +208,15 @@ def fit_group(source, target, market, response, i, matured):
         np.column_stack([base_x[common], past[common][:, chosen]]), base_y[common],
         np.r_[live_base, live[chosen]],
     )
-    return baseline, enhanced, edges
+    forecasts, counts = {}, {}
+    if extension is not None:
+        forecasts, counts = extension(
+            base_x[common], base_y[common], live_base, past[common][:, chosen], live[chosen], baseline,
+        )
+    return baseline, enhanced, edges, forecasts, counts
 
 
-def make_group_scores(panel, market_data, test_start, views_factory=None):
+def make_group_scores(panel, market_data, test_start, views_factory=None, extensions=None):
     opening, _, _, eligible, sectors, _ = market_data
     close = wide(panel, "close")
     daily = np.log(close).diff()
@@ -227,6 +237,7 @@ def make_group_scores(panel, market_data, test_start, views_factory=None):
     quarters = date.to_period("Q")
     output, audits, membership_audit, latest_edges, cohesion, predictions = [], [], [], [], [], []
     latest_signals = latest_groups = latest_source = None
+    extensions = {} if extensions is None else extensions
     for quarter in quarters.unique():
         positions = np.flatnonzero(quarters == quarter)
         if date[positions[-1]] < test_start:
@@ -262,13 +273,18 @@ def make_group_scores(panel, market_data, test_start, views_factory=None):
                     live = signal.index.intersection(members)
                     if len(live) < MIN_GROUP // 2:
                         continue
-                    own, network, edges = fit_group(source, target, market, response, day, matured)
+                    own, network, edges, forecasts, counts = fit_group_forecasts(
+                        source, target, market, response, day, matured, extensions.get(kind),
+                    )
                     signal.loc[live, [f"{kind}_own", f"{kind}_network"]] = [own, network]
+                    for variant, forecast in forecasts.items():
+                        signal.loc[live, f"{kind}_{variant}"] = forecast
                     edges_today.extend({"date": day, "grouping": kind, **edge} for edge in edges)
                     if views_factory is not None:
                         predictions_today.append({
                             "date": day, "grouping": kind, "group": target,
                             "own": own, "network": network, "label": response.at[day, target],
+                            **forecasts, **counts,
                         })
             if not signal[models].notna().any().all():
                 continue
