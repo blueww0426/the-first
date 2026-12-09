@@ -1,0 +1,2 @@
+formation_year,source,target,first_signal,last_signal,last_label,weeks,lead_corr,reverse_corr,beta,one_sided_p
+2025,G15,G11,2026-01-16,2026-09-11,2026-09-21,34,0.0005151114070476823,0.16867061250329543,0.0020420856208957817,0.5018791626026681
